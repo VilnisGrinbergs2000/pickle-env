@@ -1,0 +1,323 @@
+module pickle_env
+
+// .env file loader for PickleScript.
+//
+// PickleScript currently has no process environment getter, so this package
+// focuses on the portable part: reading .env files, parsing them safely, and
+// giving callers a predictable map-like API.
+//
+// Format:
+//   - `KEY=value`, optional `export ` prefix
+//   - `#` starts a comment when outside quotes
+//   - single quotes are literal, double quotes allow \n \r \t \\ \" and \`
+//   - blank lines are ignored
+//   - missing final newline is accepted
+//
+// Security:
+//   - file contents are treated as data, never executed
+//   - NUL bytes are rejected
+//   - duplicate keys: last value wins (dotenv-compatible), which callers can
+//     override by checking has() before set()
+
+import { File } from std.fs
+
+/// Whether `text` contains a NUL byte.
+fn hasNul(text: string) -> bool {
+    for (b in bytes(text)) {
+        if ((b as int) == 0) {
+            return true
+        }
+    }
+    false
+}
+
+/// Remove a trailing CR and surrounding ASCII whitespace.
+fn trimLineEnd(text: string) -> string {
+    var end = len(text)
+    while (end > 0) {
+        let c = text[end - 1] as int
+        if (c == 0x20 || c == 0x09 || c == 0x0D) {
+            end = end - 1
+        } else {
+            break
+        }
+    }
+    text.substring(0, end)
+}
+
+/// Trim leading ASCII whitespace.
+fn trimStart(text: string) -> string {
+    var i = 0
+    while (i < len(text)) {
+        let c = text[i] as int
+        if (c == 0x20 || c == 0x09) {
+            i = i + 1
+        } else {
+            break
+        }
+    }
+    text.substring(i, len(text))
+}
+
+fn isKeyStart(c: int) -> bool {
+    (c >= 0x41 && c <= 0x5A) || (c >= 0x61 && c <= 0x7A) || c == 0x5F
+}
+
+fn isKeyChar(c: int) -> bool {
+    isKeyStart(c) || (c >= 0x30 && c <= 0x39)
+}
+
+/// Parse one logical .env line. Returns `none` for blank/comment lines.
+/// Throws on malformed lines.
+fn parseLine(line: string, lineNo: int) -> (string, string)? {
+    let trimmed = trimStart(trimLineEnd(line))
+    if (trimmed == "") {
+        return none
+    }
+    if (trimmed[0] == '#') {
+        return none
+    }
+    var rest = trimmed
+    if (rest.startsWith("export ")) {
+        rest = trimStart(rest.substring(7, len(rest)))
+    }
+    if (rest == "") {
+        throw ".env:" + str(lineNo) + ": empty export"
+    }
+    let first = rest[0] as int
+    if (!isKeyStart(first)) {
+        throw ".env:" + str(lineNo) + ": invalid key"
+    }
+    var i = 1
+    while (i < len(rest)) {
+        let c = rest[i] as int
+        if (isKeyChar(c)) {
+            i = i + 1
+        } else {
+            break
+        }
+    }
+    let key = rest.substring(0, i)
+    var j = i
+    while (j < len(rest)) {
+        let c = rest[j] as int
+        if (c == 0x20 || c == 0x09) {
+            j = j + 1
+        } else {
+            break
+        }
+    }
+    if (j >= len(rest) || rest[j] != '=') {
+        throw ".env:" + str(lineNo) + ": expected '=' after key '" + key + "'"
+    }
+    j = j + 1
+    while (j < len(rest)) {
+        let c = rest[j] as int
+        if (c == 0x20 || c == 0x09) {
+            j = j + 1
+        } else {
+            break
+        }
+    }
+    let value = parseValue(rest.substring(j, len(rest)), lineNo)
+    (key, value)
+}
+
+fn parseValue(raw: string, lineNo: int) -> string {
+    if (raw == "") {
+        return ""
+    }
+    let first = raw[0]
+    if (first == '\'') {
+        return parseSingleQuoted(raw, lineNo)
+    }
+    if (first == '"') {
+        return parseDoubleQuoted(raw, lineNo)
+    }
+    parseUnquoted(raw)
+}
+
+fn parseSingleQuoted(raw: string, lineNo: int) -> string {
+    var i = 1
+    var out = ""
+    while (i < len(raw)) {
+        let c = raw[i]
+        if (c == '\'') {
+            let tail = trimStart(raw.substring(i + 1, len(raw)))
+            if (tail != "" && tail[0] != '#') {
+                throw ".env:" + str(lineNo) + ": unexpected text after closing quote"
+            }
+            return out
+        }
+        out = out + raw.substring(i, i + 1)
+        i = i + 1
+    }
+    throw ".env:" + str(lineNo) + ": unterminated single quote"
+}
+
+fn parseDoubleQuoted(raw: string, lineNo: int) -> string {
+    var i = 1
+    var out = ""
+    while (i < len(raw)) {
+        let c = raw[i]
+        if (c == '"') {
+            let tail = trimStart(raw.substring(i + 1, len(raw)))
+            if (tail != "" && tail[0] != '#') {
+                throw ".env:" + str(lineNo) + ": unexpected text after closing quote"
+            }
+            return out
+        }
+        if (c == '\\') {
+            if (i + 1 >= len(raw)) {
+                throw ".env:" + str(lineNo) + ": trailing backslash in double quote"
+            }
+            let esc = raw[i + 1]
+            if (esc == 'n') {
+                out = out + "\n"
+            } else if (esc == 'r') {
+                out = out + "\r"
+            } else if (esc == 't') {
+                out = out + "\t"
+            } else if (esc == '"') {
+                out = out + "\""
+            } else if (esc == '\\') {
+                out = out + "\\"
+            } else if (esc == '`') {
+                out = out + "`"
+            } else {
+                // Keep unknown escapes literal, which is safer than dropping data.
+                out = out + "\\" + raw.substring(i + 1, i + 2)
+            }
+            i = i + 2
+        } else {
+            out = out + raw.substring(i, i + 1)
+            i = i + 1
+        }
+    }
+    throw ".env:" + str(lineNo) + ": unterminated double quote"
+}
+
+fn parseUnquoted(raw: string) -> string {
+    // An unquoted # starts a comment only when preceded by whitespace.
+    var i = 0
+    var sawSpace = false
+    while (i < len(raw)) {
+        let c = raw[i] as int
+        if (c == 0x23 && (i == 0 || sawSpace)) {
+            return trimLineEnd(raw.substring(0, i))
+        }
+        sawSpace = c == 0x20 || c == 0x09
+        i = i + 1
+    }
+    trimLineEnd(raw)
+}
+
+/// A parsed .env document.
+class Env {
+    var values: Map<string, string>
+
+    constructor() {
+        this.values = Map<string, string>()
+    }
+
+    /// Load and parse a .env file. Missing files throw.
+    static fn load(path: string) -> Env {
+        let file = File(path)
+        let text = file.read()
+        if (let some(content) = text) {
+            return Env.parse(content)
+        }
+        throw ".env: cannot read '" + path + "'"
+    }
+
+    /// Like `load`, but returns an empty Env when the file is missing or
+    /// unreadable. Parse errors still throw because they indicate bad data.
+    static fn loadOptional(path: string) -> Env {
+        let file = File(path)
+        if (!file.exists()) {
+            return Env()
+        }
+        Env.load(path)
+    }
+
+    /// Parse .env text. Throws on NUL bytes or malformed syntax.
+    static fn parse(text: string) -> Env {
+        if (hasNul(text)) {
+            throw ".env: NUL byte in input"
+        }
+        let env = Env()
+        var lineNo = 1
+        for (line in text.split("\n")) {
+            let entry = parseLine(line, lineNo)
+            if (let some(pair) = entry) {
+                env.values[pair[0]] = pair[1]
+            }
+            lineNo = lineNo + 1
+        }
+        env
+    }
+
+    /// Whether a key exists.
+    fn has(key: string) -> bool {
+        this.values.has(key)
+    }
+
+    /// Get a key, or `none` when absent.
+    fn get(key: string) -> string? {
+        if (this.values.has(key)) {
+            return this.values[key]
+        }
+        none
+    }
+
+    /// Get a key, or `fallback` when absent.
+    fn getOr(key: string, fallback: string) -> string {
+        if (this.values.has(key)) {
+            return this.values[key]
+        }
+        fallback
+    }
+
+    /// Set or replace a key.
+    fn set(key: string, value: string) {
+        this.values[key] = value
+    }
+
+    /// Remove a key. Returns true when it existed.
+    fn remove(key: string) -> bool {
+        if (this.values.has(key)) {
+            this.values.remove(key)
+            return true
+        }
+        false
+    }
+
+    /// All keys in hash-map order.
+    fn keys() -> List<string> {
+        this.values.keys()
+    }
+
+    /// Copy as a plain map.
+    fn toMap() -> Map<string, string> {
+        var out = Map<string, string>()
+        for ((k, v) in this.values) {
+            out[k] = v
+        }
+        out
+    }
+
+    /// Number of entries.
+    fn len() -> int {
+        this.values.len()
+    }
+}
+
+/// Convenience: load a .env file.
+fn load(path: string) -> Env {
+    Env.load(path)
+}
+
+/// Convenience: parse .env text.
+fn parse(text: string) -> Env {
+    Env.parse(text)
+}

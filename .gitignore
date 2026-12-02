@@ -1,0 +1,4 @@
+# Build products and local configuration
+.pickle/
+.env
+pklc.exe

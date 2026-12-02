@@ -1,0 +1,17 @@
+// Load a .env file and read values. Parsing is pure data handling: no shell,
+// no interpolation, no variable expansion.
+//
+//   pklc run examples/load.pkl
+
+import { Env } from pickle_env
+
+fn main() {
+    let env = Env.loadOptional(".env")
+    println("API_URL=" + env.getOr("API_URL", "http://127.0.0.1:8080"))
+    println("PORT=" + env.getOr("PORT", "8080"))
+
+    let inline = Env.parse("export NAME=Ada\nGREETING=\"hello world\"\n")
+    println("NAME=" + inline.getOr("NAME", ""))
+    println("GREETING=" + inline.getOr("GREETING", ""))
+    println("keys=" + str(inline.len()))
+}

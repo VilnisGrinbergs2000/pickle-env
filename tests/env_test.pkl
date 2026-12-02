@@ -1,0 +1,33 @@
+module tests.env_test
+
+import { Env, parse } from pickle_env
+
+test fn parse_basic() {
+    let env = parse("FOO=bar\nBAZ=qux\n")
+    expect(env.getOr("FOO", "")).toBe("bar")
+    expect(env.getOr("BAZ", "")).toBe("qux")
+}
+
+test fn parse_quotes_and_comments() {
+    let env = parse("A='hello # world'\nB=\"line\\nnext\" # comment\nC=plain # comment\n")
+    expect(env.getOr("A", "")).toBe("hello # world")
+    expect(env.getOr("B", "")).toBe("line\nnext")
+    expect(env.getOr("C", "")).toBe("plain")
+}
+
+test fn parse_export_and_empty() {
+    let env = parse("export NAME=ada\nEMPTY=\n# comment\n")
+    expect(env.getOr("NAME", "")).toBe("ada")
+    expect(env.has("EMPTY")).toBe(true)
+    expect(env.getOr("EMPTY", "x")).toBe("")
+}
+
+test fn rejects_nul() {
+    var caught = false
+    try {
+        parse("A=b\u0000c")
+    } catch (e) {
+        caught = true
+    }
+    expect(caught).toBe(true)
+}

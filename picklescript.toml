@@ -1,0 +1,23 @@
+[package]
+name = "vilnisgrinbergs2000/pickle-env"
+version = "0.1.0"
+description = "Load and parse .env files for PickleScript."
+authors = ["Vilnis Grinbergs"]
+license = "MIT"
+repository = "https://github.com/VilnisGrinbergs2000/pickle-env"
+keywords = ["env", "dotenv", "config", "environment"]
+
+[paths]
+packages = ".pickle/packages"
+cache = ".pickle/cache"
+registry = ".pickle/registry"
+
+[registry]
+default = "https://picklescript.dpdns.org/api"
+
+[workspace]
+members = [
+    { name = "pickle_env", path = "src" },
+]
+
+[dependencies]
