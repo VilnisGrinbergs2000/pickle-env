@@ -1,6 +1,6 @@
 # pickle-env
 
-`.env` file loading and parsing for [PickleScript](https://picklescript.dpdns.org).
+`.env` file loading and parsing for [PickleScript](https://picklescript.xyz).
 The parser is small, deterministic, and treats file contents as data. Nothing is
 evaluated or executed.
 
