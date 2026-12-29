@@ -1,6 +1,6 @@
 [package]
 name = "vilnisgrinbergs2000/pickle-env"
-version = "0.1.0"
+version = "0.1.1"
 description = "Load and parse .env files for PickleScript."
 authors = ["Vilnis Grinbergs"]
 license = "MIT"

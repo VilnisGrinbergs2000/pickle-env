@@ -23,9 +23,11 @@ test fn parse_export_and_empty() {
 }
 
 test fn rejects_nul() {
+    // A real NUL byte; the \u escape in a string literal stays literal text.
+    let text = "A=b" + str([0 as byte]) + "c"
     var caught = false
     try {
-        parse("A=b\u0000c")
+        parse(text)
     } catch (e) {
         caught = true
     }

@@ -5,8 +5,9 @@ The parser is small, deterministic, and treats file contents as data. Nothing is
 evaluated or executed.
 
 - **Package:** `vilnisgrinbergs2000/pickle-env`
-- **Version:** 0.1.0
+- **Version:** 0.1.1
 - **License:** MIT
+- **Toolchain:** PickleScript 0.4.2 or newer (`pickle 0.4.2`)
 
 ## Install
 
@@ -78,12 +79,29 @@ The rules are pretty close to what other dotenv tools do:
 | `load(path: string) -> Env` | Shorthand for `Env.load`. |
 | `parse(text: string) -> Env` | Shorthand for `Env.parse`. |
 
+## Configuration at run time
+
+`pklc build` compiles your code into a self-contained executable, but `.env`
+files are read at run time, so configuration stays editable without a rebuild:
+
+```sh
+# deploy the binary, then change the file and restart
+DATABASE_URL=postgres://app:secret@db.internal:5432/shop
+```
+
+- Keep secrets in `.env` (or real environment variables), never in source. A
+  literal in source ends up inside the binary.
+- Ship the `.env` separately, start the program from its directory, or pass an
+  absolute path. The executable does not embed the file.
+
 ## Process environment
 
-PickleScript 0.2.0 does not expose a process-environment getter, so this package
-cannot read or change the environment of the running process. It sticks to the
-portable part: `.env` files. If the standard library grows an environment API, a
-`fromProcess()` helper can be added without touching the parser.
+PickleScript 0.3.1 added `std.os.env` and `std.os.envAll` for reading the
+environment of the running process. This package still focuses on the portable
+part, `.env` files, and does not read or modify the process environment, so a
+file and the operating system cannot disagree about where a value came from.
+Combine the two when you want files to override or fill in the process
+environment.
 
 ## Security
 
